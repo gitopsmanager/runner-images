@@ -36,6 +36,12 @@
 # the first push. Nothing prunes: keep the newest few with the registry's own
 # rule (an ECR lifecycle policy, ACR retention).
 #
+# WHAT IT GETS: the image's folder, the tag to push, and base: the base image
+# this run builds every image on (the newest runner release at least two
+# weeks old, by tag and digest). It must reach the build as the build argument
+# BASE, as below: the Dockerfiles have no base of their own, so a build
+# without it stops.
+#
 # WHAT IT MUST GIVE BACK, whatever you change: the outputs ref (where it
 # pushed, <registry>/<repository>, no tag) and digest (sha256:...). The release
 # and images.json are built from them.
@@ -48,6 +54,9 @@ inputs:
     required: true
   tag:
     description: The tag to push.
+    required: true
+  base:
+    description: The base image to build on, by tag and digest. Goes to the build as BASE.
     required: true
 
 outputs:
@@ -97,6 +106,7 @@ runs:
         build_file: images/${{ inputs.image }}/Dockerfile
         image: ${{ steps.plan.outputs.name }}
         tag: ${{ inputs.tag }}
+        extra_args: --build-arg BASE=${{ inputs.base }}
         push: ${{ steps.plan.outputs.push }}
         aws_registry: ${{ steps.plan.outputs.aws }}
         azure_registry: ${{ steps.plan.outputs.azure }}

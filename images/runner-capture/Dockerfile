@@ -26,6 +26,13 @@
 # Container Apps jobs use it. Either way it's Ubuntu 24.04 and the same
 # non-root user (runner, uid 1001).
 #
+# The build gives the base as BASE (ghcr.io/actions/actions-runner:<version>@
+# sha256:<digest>): each run picks the newest runner release at least two weeks
+# old, so nothing here changes when the base moves. There is no default on
+# purpose: a build that isn't given one stops, rather than use an old base.
+# The image records the one it got in its base.name label.
+ARG BASE
+
 # Microsoft's Playwright image for PLAYWRIGHT_VERSION (common/versions.env),
 # by tag and index digest; bump both together. Only its browsers are used:
 # Chromium, its headless shell and ffmpeg (Firefox and WebKit are dropped
@@ -34,11 +41,13 @@
 FROM mcr.microsoft.com/playwright/python:v1.64.1-noble@sha256:330d401ae23c905896a0c26c66c36fc971b621519e7b11b435a8328d7bf6e031 AS playwright
 RUN rm -rf /ms-playwright/firefox-* /ms-playwright/webkit-*
 
-FROM ghcr.io/actions/actions-runner:2.338.2@sha256:6d0b2d80d80f143f77dcb676e50920100bbb547e39e883454d57f45ab8c31300 AS image
+FROM ${BASE} AS image
 
 # The source label links the GHCR package to this repo, which is what lets the
 # workflow's GITHUB_TOKEN push to it and prune old versions.
-LABEL org.opencontainers.image.source="https://github.com/gitopsmanager/runner-images" \
+ARG BASE
+LABEL org.opencontainers.image.base.name="${BASE}" \
+      org.opencontainers.image.source="https://github.com/gitopsmanager/runner-images" \
       org.opencontainers.image.description="GitOps Manager runner with Playwright and the Python Kubernetes client (State of World captures)"
 
 # Root only to install, system-wide. The scripts, recipes and lists are

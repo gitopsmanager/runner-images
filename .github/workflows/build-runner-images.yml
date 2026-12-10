@@ -11,14 +11,16 @@
 #
 # Twice a month (about every 15 days), and on demand ("Run workflow") after a
 # bump. Each run:
-#   1. moves the base to the newest actions/runner release at least 14 days
-#      old (the two-week rule in images/README.md), by tag and digest, in all
-#      Dockerfiles, and commits that when it changed;
+#   1. picks the base: the newest actions/runner release at least 14 days old
+#      (the two-week rule in images/README.md), by tag and digest. Every image
+#      is built on it: the Dockerfiles take it as the build argument BASE, so
+#      nothing is committed when it moves;
 #   2. tags the commit it builds <YYYY.MM.DD>, so every published image has
 #      its source tagged;
 #   3. builds, smoke-tests and pushes from that tag;
 #   4. once every image is pushed, makes the GitHub release for the tag, with
-#      the digests.
+#      the base and the digests. Each image also names its base in its
+#      org.opencontainers.image.base.name label.
 # Tools stay pinned in images/common/versions.env, so a run with no base
 # change still proves every pinned download is there and matches its
 # checksum.
@@ -41,10 +43,10 @@ on:
 permissions:
   contents: read
 
-# The base commit and tag are pushed with the workflow's own token, so main
-# must let github-actions push (no rule requiring a pull request for it).
-# A manual run on a build day shouldn't race the scheduled one for the same
-# tags.
+# This workflow never writes to a branch. The date tag is pushed with the
+# workflow's own token, so no tag rule may stop github-actions creating
+# <YYYY.MM.DD> tags. A manual run on a build day shouldn't race the scheduled
+# one for the same tags.
 concurrency:
   group: build-runner-images
   cancel-in-progress: false
@@ -66,15 +68,23 @@ jobs:
       - name: Test the build-day rule
         run: bash images/common/test-build-day.sh
 
-      # One base for all of them is the point (one toolchain); copies of the
-      # FROM line can drift on a bump, so refuse that here.
-      - name: Check every image has the same base
+      # One base for all of them is the point (one toolchain): each Dockerfile
+      # takes it from the build. One that still names a base of its own (an
+      # image copied from an older Dockerfile) would stay on it for ever, so
+      # refuse that here.
+      - name: Check every image takes its base from the build
         run: |
-          grep -H '^FROM ghcr.io/actions/actions-runner:' images/runner*/Dockerfile
-          if [ "$(grep -h '^FROM ghcr.io/actions/actions-runner:' images/runner*/Dockerfile | sort -u | wc -l)" -ne 1 ]; then
-            echo "::error::images/runner*/Dockerfile don't all use the same base FROM line"
-            exit 1
-          fi
+          bad=0
+          for f in images/runner*/Dockerfile; do
+            if grep -q '^ARG BASE$' "$f" && grep -q '^FROM \${BASE} AS image$' "$f" \
+               && ! grep -q '^FROM ghcr.io/actions/actions-runner' "$f"; then
+              echo "$f: base from the build"
+            else
+              echo "::error file=$f::$f doesn't take its base from the build: it needs 'ARG BASE' before the first FROM and 'FROM \${BASE} AS image' (see images/runner/Dockerfile)"
+              bad=1
+            fi
+          done
+          exit "$bad"
 
       - id: day
         env:
@@ -99,7 +109,7 @@ jobs:
           fi
           echo "event=$EVENT build=$build images=$images"
 
-  # The base image, the commit and the tag the build runs from.
+  # The base image and the tag the build runs from.
   base:
     needs: decide
     if: needs.decide.outputs.build == 'true'
@@ -115,8 +125,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The commit and the annotated tag both need an author, whether or not
-      # the base changed.
+      # The annotated tag needs an author.
       - name: Git identity
         run: |
           git config user.name "github-actions[bot]"
@@ -146,26 +155,7 @@ jobs:
           base="ghcr.io/actions/actions-runner:$version@$digest"
           echo "base=$base" >> "$GITHUB_OUTPUT"
           echo "Base: $base"
-
-      - name: Move the Dockerfiles onto it
-        env:
-          BASE: ${{ steps.pick.outputs.base }}
-        run: |
-          set -euo pipefail
-          # Only the base line; the rest of the line (" AS image") stays.
-          line() { grep -h '^FROM ghcr.io/actions/actions-runner:' images/runner*/Dockerfile | awk '{print $2}' | sort -u; }
-          current="FROM $(line)"
-          if [ "$current" = "FROM $BASE" ]; then
-            echo "Already on $BASE."
-            exit 0
-          fi
-          for f in images/runner*/Dockerfile; do
-            sed -i -E "s|^FROM ghcr\.io/actions/actions-runner:[^ ]+|FROM $BASE|" "$f"
-          done
-          [ "$(line)" = "$BASE" ] || { echo "::error::A Dockerfile's base FROM line was not updated"; exit 1; }
-          git commit -q -am "Base: ${BASE%@*}" -m "From ${current#FROM }"
-          git push -q origin HEAD:main
-          echo "Moved from ${current#FROM } to $BASE" >> "$GITHUB_STEP_SUMMARY"
+          echo "Base: \`$base\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Tag what is built
         id: tag
@@ -204,6 +194,7 @@ jobs:
     with:
       image: ${{ matrix.image }}
       sha: ${{ needs.base.outputs.sha }}
+      base: ${{ needs.base.outputs.base }}
       date_tag: ${{ needs.decide.outputs.date_tag }}
       short_sha: ${{ needs.base.outputs.short_sha }}
 

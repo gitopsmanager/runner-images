@@ -171,8 +171,11 @@ like; whatever it does, it must give back two outputs: `ref` (where it pushed,
 and `images.json` are built from them. The smoke test is inside each
 Dockerfile, so your build runs it too.
 
-The base update commits to your fork's `main`, as it does to ours; both make
-the same change, so syncing usually merges it cleanly.
+Your build is given three inputs: `image`, `tag` and `base`, the base image
+this run builds on. Pass `base` to the build as the build argument `BASE`, as
+the example does: the Dockerfiles have no base of their own, so a build
+without it stops. Nothing is committed to your fork when the base moves, so
+"Sync fork" has nothing of the build's to merge.
 
 ## Actions it uses
 

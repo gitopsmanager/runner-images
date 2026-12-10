@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Builds, tests and pushes ONE image. Called by build-runner-images.yml once
-# per images/runner* folder; everything else -- the schedule, the base
-# update, the tag, the release -- is that workflow's.
+# per images/runner* folder; everything else -- the schedule, picking the
+# base, the tag, the release -- is that workflow's. The base it picked comes
+# in as an input and goes to the Dockerfile as the build argument BASE.
 #
 # Two ways to build, by the repository variable BUILD_IMAGE:
 #   not set  ours: GitHub's runners, GHCR at ghcr.io/<repo owner>, pruned to
@@ -28,6 +29,13 @@ on:
         required: true
       sha:
         description: The commit to build.
+        type: string
+        required: true
+      base:
+        description: >
+          The base image every image is built on, by tag and digest
+          (ghcr.io/actions/actions-runner:<version>@sha256:<digest>). The
+          Dockerfiles have no default for it.
         type: string
         required: true
       date_tag:
@@ -91,6 +99,8 @@ jobs:
           platforms: linux/amd64
           provenance: false
           sbom: false
+          build-args: |
+            BASE=${{ inputs.base }}
           push: true
           tags: |
             ${{ steps.addr.outputs.ref }}:${{ inputs.date_tag }}
@@ -100,8 +110,8 @@ jobs:
             org.opencontainers.image.version=${{ inputs.date_tag }}
 
       # ── a fork's: images/local/build ─────────────────────────────────────
-      # It gets the image and the tag, and gives back where it pushed (ref)
-      # and the digest. Its settings come from the fork's repository
+      # It gets the image, the tag and the base to build on, and gives back
+      # where it pushed (ref) and the digest. Its settings come from the fork's repository
       # variables, passed here as environment so the action can read them.
       - name: Build, test and push (local)
         if: vars.BUILD_IMAGE == 'local'
@@ -110,6 +120,7 @@ jobs:
         with:
           image: ${{ inputs.image }}
           tag: ${{ inputs.date_tag }}-${{ inputs.short_sha }}
+          base: ${{ inputs.base }}
         env:
           AWS_IMAGE_REGISTRY: ${{ vars.AWS_IMAGE_REGISTRY }}
           AZURE_IMAGE_REGISTRY: ${{ vars.AZURE_IMAGE_REGISTRY }}

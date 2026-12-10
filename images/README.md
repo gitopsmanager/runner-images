@@ -31,21 +31,28 @@ is its `tools` file.
 ## The base
 
 The image is built on the official GitHub Actions runner image,
-`ghcr.io/actions/actions-runner`, pinned by tag **and** digest. That gives
+`ghcr.io/actions/actions-runner`, by tag **and** digest. That gives
 Ubuntu 24.04, the non-root user `runner` (uid 1001) the image runs as, and
 the runner agent.
+
+The base isn't written in the Dockerfiles. Each build run picks it (the
+newest runner release at least two weeks old) and gives it to every build as
+the build argument `BASE`, so the base moves without a commit. Which base an
+image was built on is in its release (the notes and `images.json`) and in the
+image's own `org.opencontainers.image.base.name` label.
 
 - **CodeBuild** brings its own runner agent and ignores this one.
 - **Container Apps jobs** and ARC use the one in the image.
 
-A fork's own images (`runner-*`) use the same base, so there's one toolchain
-to keep current. The workflow fails if their base `FROM` lines differ.
+A fork's own images (`runner-*`) get the same base, so there's one toolchain
+to keep current. The workflow fails if a Dockerfile names a base of its own
+instead of taking `BASE`.
 
 ## Layout
 
 | Path | What it is |
 |---|---|
-| `<image>/Dockerfile` | The base pin; the install; the smoke-test stage |
+| `<image>/Dockerfile` | The install; the smoke-test stage. The base comes from the build (`ARG BASE`) |
 | `<image>/tools` | The tools in that image, by recipe name (ours: `runner/tools`) |
 | `common/tools/<tool>.tool` | **How each tool is installed**: where from, what kind of file, how to check it. Format: [`common/tools/README.md`](common/tools/README.md) |
 | `common/versions.env` | **Every tool version and SHA256**, with where each checksum came from |
@@ -90,8 +97,8 @@ on a self-hosted runner with no Docker daemon.
     the days that aren't build days.
 - **Run now:** Actions → build-runner-images → Run workflow always builds.
 
-Each run first moves the base to the newest runner release at least two weeks
-old (below), then builds. Tools are pinned, so a run with no bump installs
+Each run first picks the base, the newest runner release at least two weeks
+old (below), then builds on it. Tools are pinned, so a run with no bump installs
 the same versions again; it still proves every pinned download is there and
 matches its checksum.
 
@@ -163,12 +170,13 @@ its name in `runner/tools`.
 `PYTHON3_DEB_VERSION` and `PYYAML_DEB_VERSION` to the versions in that
 snapshot.
 
-**The base image:** automatic. Every build run moves all the Dockerfiles to
-the newest runner release at least two weeks old, by tag and digest, commits
-that when it changed, tags the commit `<YYYY.MM.DD>`, builds from the tag and
-makes a GitHub release with the digests. To do it by hand instead, pick a
-runner release at least two weeks old, then get the digest of its tag (the
-index digest, which covers every architecture):
+**The base image:** automatic, and nothing to commit. Every build run picks
+the newest runner release at least two weeks old, by tag and digest, tags the
+commit it builds `<YYYY.MM.DD>`, builds every image on that base and makes a
+GitHub release with the base and the digests. The Dockerfiles have no base of
+their own, so a build by hand has to be given one. Pick a runner release at
+least two weeks old, then get the digest of its tag (the index digest, which
+covers every architecture):
 
 ```bash
 T=$(curl -s "https://ghcr.io/token?scope=repository:actions/actions-runner:pull" | jq -r .token)
@@ -177,7 +185,14 @@ curl -sI -H "Authorization: Bearer $T" \
   https://ghcr.io/v2/actions/actions-runner/manifests/<version> | grep -i docker-content-digest
 ```
 
-and change the base `FROM` line in **every** Dockerfile.
+and pass it to the build, from the repo root:
+
+```bash
+docker build -f images/runner/Dockerfile   --build-arg BASE=ghcr.io/actions/actions-runner:<version>@sha256:<digest> images
+```
+
+A build without `BASE` stops at the first line, on purpose: there is no old
+base to fall back on.
 
 ## First run: things to check
 
@@ -189,7 +204,9 @@ and change the base `FROM` line in **every** Dockerfile.
   in the Dockerfile links the package to this repo. If the prune step fails
   with a 403, add this repo under the package's "Manage Actions access" with
   the Admin role.
-- **`main` must let github-actions push**: the base update commits and tags.
+- **The workflow must be able to create the date tag** (`<YYYY.MM.DD>`), with
+  its own token: no tag rule may cover those names. It never writes to a
+  branch, so `main` can require a pull request.
 
 ## Tested
 
@@ -227,7 +244,18 @@ and change the base `FROM` line in **every** Dockerfile.
   tags and checked; the index was written; a recipe with no licence stopped
   the build (exit 2).
 
+10 Dec 2026:
+
+- **The base as a build argument** (`ARG BASE`, replacing the `FROM` line the
+  workflow used to rewrite and commit): the workflows and the example action
+  parse as YAML, and the workflow's check passes on both Dockerfiles. That
+  replaces the `sed` test above.
+
 **Not tested:**
+- The base as a build argument in a real build, until the next one: that the
+  build gets `BASE`, that the image carries the `base.name` label, and that a
+  build without `BASE` stops. The example action's `--build-arg` through
+  `multicloud-build-action`'s `extra_args` has not been run at all.
 - The single `runner` image (31 Oct 2026, replacing `runner-aws`,
   `runner-azure` and `runner-gcp`): all three clouds' tools in one install,
   until the next build. Each recipe was built in one of the three before.
