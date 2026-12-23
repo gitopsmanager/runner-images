@@ -10,7 +10,9 @@
 # variable RUNNER_IMAGES_BUILD=true. README: "Your own images".
 #
 # Twice a month (about every 15 days), and on demand ("Run workflow") after a
-# bump. Each run:
+# bump. In gitopsmanager/runner-images the twice-monthly runs are started
+# from outside, not by the schedule below (see the decide job); a fork's are
+# started by the schedule. Each run:
 #   1. picks the base: the newest actions/runner release at least 14 days old
 #      (the two-week rule in images/README.md), by tag and digest. Every image
 #      is built on it: the Dockerfiles take it as the build argument BASE, so
@@ -53,8 +55,15 @@ concurrency:
 
 jobs:
   decide:
-    # This repo, or a fork that has switched it on.
-    if: github.repository == 'gitopsmanager/runner-images' || vars.RUNNER_IMAGES_BUILD == 'true'
+    # This repo, or a fork that has switched it on. In this repo the schedule
+    # above does nothing: its builds are started from outside, on the same
+    # days, by something that also checks the result and says when a build
+    # failed (GitHub switches a public repo's schedule off after 60 days
+    # without a commit, and tells nobody about a failed run). Started by hand
+    # or from outside, it always builds. The schedule stays for forks.
+    if: >-
+      (github.repository == 'gitopsmanager/runner-images' && github.event_name != 'schedule')
+      || (github.repository != 'gitopsmanager/runner-images' && vars.RUNNER_IMAGES_BUILD == 'true')
     runs-on: ubuntu-24.04
     outputs:
       build: ${{ steps.day.outputs.build }}

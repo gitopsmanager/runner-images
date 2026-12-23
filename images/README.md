@@ -115,7 +115,13 @@ the same versions again; it still proves every pinned download is there and
 matches its checksum.
 
 GitHub disables scheduled workflows in a public repo after 60 days without a
-commit. If the builds stop, re-enable it on the Actions tab.
+commit, and tells nobody when a scheduled run fails.
+- **In `gitopsmanager/runner-images`** the builds are therefore not started
+  by the schedule. They are started from outside on the same days, by a job
+  of ours that also checks each result and how old the newest published
+  image is. Scheduled runs in this repo skip every job.
+- **In a fork** the schedule starts the builds. If they stop, re-enable the
+  workflow on the Actions tab.
 
 ## Tags, and pulling
 
