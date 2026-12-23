@@ -9,7 +9,8 @@
 # Checks that it runs as the runner image's non-root user, that every tool in
 # /usr/local/share/gom/tools.txt (written by install-tools.sh from each
 # recipe) answers its recipe's CHECK with its EXPECT and is on the PATH
-# system-wide, and that the base image's own tools are there. Nothing here is
+# system-wide (anywhere but a home or temporary folder), and that the base
+# image's own tools are there. Nothing here is
 # per-tool: a fork's recipes are checked the same way as ours.
 set -euo pipefail
 
@@ -39,12 +40,17 @@ fi
 while IFS=$'\t' read -r tool version cmd checkline expect; do
   [ -n "$tool" ] || continue
   check "$tool" "$expect" "$checkline"
-  # System-wide, not somewhere only the build user's PATH reaches. A recipe
-  # with no command of its own (CMD=-, e.g. a library) is not looked up.
+  # System-wide, not somewhere only the build user's PATH reaches: on the
+  # PATH, and not in a home or temporary folder. An image may put a folder of
+  # its own first on the PATH (runner-capture: /opt/gom-capture/bin, whose
+  # python3 and playwright are then the ones found). A recipe with no command
+  # of its own (CMD=-, e.g. a library) is not looked up.
   [ "$cmd" = "-" ] && continue
-  case "$(command -v "$cmd" || true)" in
-    /usr/local/bin/*|/usr/bin/*) ;;
-    *) echo "FAIL $tool: $cmd is at '$(command -v "$cmd" || echo nowhere)'"; fail=1 ;;
+  where=$(command -v "$cmd" || true)
+  case "$where" in
+    /home/*|/root/*|/tmp/*|/var/tmp/*) echo "FAIL $tool: $cmd is at '$where', which is not system-wide"; fail=1 ;;
+    /*) ;;
+    *) echo "FAIL $tool: $cmd is at '${where:-nowhere}'"; fail=1 ;;
   esac
 done < "$manifest"
 
