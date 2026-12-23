@@ -54,6 +54,7 @@ instead of taking `BASE`.
 |---|---|
 | `<image>/Dockerfile` | The install; the smoke-test stage. The base comes from the build (`ARG BASE`) |
 | `<image>/tools` | The tools in that image, by recipe name (ours: `runner/tools`) |
+| `<image>/platforms` | The architectures it is built for, one per line (`linux/amd64`, `linux/arm64`). Without the file: `linux/amd64` |
 | `common/tools/<tool>.tool` | **How each tool is installed**: where from, what kind of file, how to check it. Format: [`common/tools/README.md`](common/tools/README.md) |
 | `common/versions.env` | **Every tool version and SHA256**, with where each checksum came from |
 | `common/install-tools.sh` | Runs the recipes: downloads, checks each SHA256, installs system-wide, writes `/usr/local/share/gom/tools.txt`, and puts each tool's licence text in `/usr/local/share/gom/licenses/` |
@@ -86,7 +87,18 @@ on a self-hosted runner with no Docker daemon.
   version alone would break the next build.
   - The image's own apt sources are left as they were, so a workflow that
     runs `sudo apt-get install` gets current packages.
-- **amd64 only:** CodeBuild and Container Apps run these on x86_64.
+- **Two architectures:** `runner` is built for amd64 and arm64, under one
+  tag and one digest, and whoever pulls it gets the one for their machine.
+  - **amd64** is what CodeBuild, Container Apps jobs and most nodes run.
+  - **arm64** is for a runner on an Apple Silicon Mac (the local k3s
+    example) or an arm64 node. On such a machine the amd64 image runs under
+    emulation, which is slow and crashes some tools.
+  - Every download has a pin for each: the arm64 ones are the same names
+    with `_ARM64` in `versions.env`.
+  - Which architectures an image is built for is its `platforms` file. An
+    image without one (`runner-capture`) is amd64 only.
+  - The arm64 image is built and smoke-tested under emulation on GitHub's
+    amd64 runners.
 
 ## When it builds
 
@@ -127,8 +139,11 @@ Container Apps job or the ARC runner set.
 
 The date tag moves if the same day is built twice. The digest never moves.
 
-The workflow keeps the **6 newest versions** of each package (three months at
-two builds a month) and deletes older ones. **Anything pinned to an older
+The workflow keeps the **6 newest builds** of each package (three months at
+two builds a month) and deletes older ones. A build for two architectures is
+three package versions (the tagged index and one untagged manifest for each
+architecture), so GHCR lists 18 for `runner`; the untagged ones are part of
+a build, not leftovers. **Anything pinned to an older
 digest stops pulling** once that version is deleted, so move clients forward
 within three months. Manual runs count too, so each one shortens that window.
 
@@ -140,15 +155,20 @@ release, at least monthly.
 
 **A tool:**
 1. Pick a release that is **at least two weeks old**.
-2. Change its `*_VERSION` and `*_SHA256` in `common/versions.env`. Take the
-   checksum from the project's own checksum file (the comment says which).
-   - The AWS CLI publishes only a PGP signature. Download the zip, check the
-     `.sig` against the AWS CLI Team key, then take its `sha256sum`.
+2. Change its `*_VERSION`, `*_SHA256` and `*_SHA256_ARM64` in
+   `common/versions.env`. Take each checksum from the project's own checksum
+   file (the comment says which); it lists both architectures.
+   - The AWS CLI publishes only a PGP signature. Download each zip
+     (`x86_64` and `aarch64`), check its `.sig` against the AWS CLI Team key,
+     then take its `sha256sum`.
    - For the Azure CLI, use the `SHA256` field for that version in
-     `https://packages.microsoft.com/repos/azure-cli/dists/noble/main/binary-amd64/Packages`.
+     `https://packages.microsoft.com/repos/azure-cli/dists/noble/main/binary-amd64/Packages`,
+     and in `binary-arm64/Packages` beside it.
    - For the Google Cloud CLI and the GKE plugin, use the `Filename` and
      `SHA256` fields in
-     `https://packages.cloud.google.com/apt/dists/cloud-sdk/main/binary-amd64/Packages`.
+     `https://packages.cloud.google.com/apt/dists/cloud-sdk/main/binary-amd64/Packages`,
+     and in `binary-arm64/Packages` beside it (the file names differ, so
+     arm64 has its own `*_DEB_ARM64`).
 3. Run the workflow. The build's smoke test fails if the image doesn't report
    the new version.
 
@@ -251,7 +271,30 @@ base to fall back on.
   parse as YAML, and the workflow's check passes on both Dockerfiles. That
   replaces the `sed` test above.
 
+23 Dec 2026, arm64 added, on Windows (Git Bash), without building any image:
+
+- **Every arm64 checksum** in `versions.env` was taken from the same place as
+  its amd64 pin and checked against a download of the file at the URL the
+  recipes use.
+  - **The arm64 AWS CLI zip's PGP signature verified** against key
+    `FB5DB77FD5C118B80511ADA8A6310ACC4672475C`.
+  - **The Ubuntu snapshot** serves arm64 at `UBUNTU_SNAPSHOT`, with python3
+    and PyYAML at the pinned versions.
+- **The recipe installer**, run with a scratch `GOM_PREFIX` and `GOM_ARCH`
+  set to each architecture: kubectl, Helm, kustomize, yq, crane and kubelogin
+  were downloaded, checked and installed, and the binaries are arm64 or
+  x86-64 to match. An architecture with no pins stops (exit 2).
+- **The workflow's Platforms step**, run by hand: `runner` gives both
+  platforms and keeps 18 versions; `runner-capture` gives `linux/amd64` and
+  keeps 6.
+
 **Not tested:**
+- The arm64 build, until the next one: the build under emulation, the
+  `deb`, `apt` and `script` recipes on arm64 (the Azure CLI, the Google Cloud
+  CLI and its plugin, python3, PyYAML, the AWS CLI), the smoke test on
+  arm64, that the tag is one index over both, and that CodeBuild and
+  Container Apps jobs pull amd64 from it as before.
+- Pruning with three versions to a build.
 - The base as a build argument in a real build, until the next one: that the
   build gets `BASE`, that the image carries the `base.name` label, and that a
   build without `BASE` stops. The example action's `--build-arg` through

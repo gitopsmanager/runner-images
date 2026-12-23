@@ -50,6 +50,18 @@ if [ -n "$local_dir" ] && [ -f "$local_dir/versions.env" ]; then
   . "$local_dir/versions.env"
 fi
 
+# The architecture this build is for, as Debian names it. Each image is built
+# once per architecture, and a recipe picks its download and checksum with
+# $ARCH and by_arch. GOM_ARCH only exists so the script can be tried outside
+# an image.
+ARCH=${GOM_ARCH:-$(dpkg --print-architecture)}
+case "$ARCH" in
+  amd64|arm64) ;;
+  *) echo "install-tools.sh: no recipes for architecture '$ARCH' (amd64, arm64)" >&2; exit 2 ;;
+esac
+# by_arch <amd64 value> <arm64 value>: the one for this build.
+by_arch() { if [ "$ARCH" = arm64 ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
+
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 # GOM_PREFIX only exists so the script can be tried outside an image.

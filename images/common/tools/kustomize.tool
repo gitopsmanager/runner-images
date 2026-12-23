@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 VERSION=$KUSTOMIZE_VERSION
 TYPE=tar
-URL="https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${VERSION}/kustomize_v${VERSION}_linux_amd64.tar.gz"
-SHA256=$KUSTOMIZE_SHA256
+URL="https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${VERSION}/kustomize_v${VERSION}_linux_${ARCH}.tar.gz"
+SHA256=$(by_arch "$KUSTOMIZE_SHA256" "$KUSTOMIZE_SHA256_ARM64")
 CHECK="kustomize version"
 EXPECT="v$VERSION"
 LICENSE_ID=Apache-2.0

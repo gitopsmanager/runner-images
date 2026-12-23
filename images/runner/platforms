@@ -1,0 +1,8 @@
+# Copyright (c) 2026 GitOps Manager, S.L.
+# SPDX-License-Identifier: Apache-2.0
+# The architectures runner is built for, one tag and one digest covering
+# both: amd64 for CodeBuild, Container Apps jobs and most nodes; arm64 for a
+# runner on an Apple Silicon Mac (the local k3s example) or an arm64 node.
+# An image with no platforms file is built for linux/amd64 only.
+linux/amd64
+linux/arm64

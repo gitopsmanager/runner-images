@@ -4,14 +4,19 @@
 One file per tool, `<name>.tool`: shell variable assignments, read by
 `install-tools.sh` after `versions.env` (and a fork's `local/versions.env`),
 so a value may use the pins there. An image lists the recipes it wants, by
-name, in its `tools` file. The same format works in `local/tools/` for a
+name, in its `tools` file.
+
+A recipe is read once for each architecture the image is built for. `$ARCH`
+is that architecture (`amd64` or `arm64`), and `$(by_arch <amd64 value>
+<arm64 value>)` gives the value for it: use them wherever the download's
+name or checksum differs. The same format works in `local/tools/` for a
 fork's own tools.
 
 ```sh
 VERSION=9.0.100                      # required: what the image reports
 TYPE=tar                             # required: bin | tar | zip | deb | apt | script
-URL="https://example.com/thing-${VERSION}-linux-x64.tar.gz"
-SHA256=<the download's sha256>       # required for bin, tar, zip, deb
+URL="https://example.com/thing-${VERSION}-linux-${ARCH}.tar.gz"
+SHA256=$(by_arch "$THING_SHA256" "$THING_SHA256_ARM64")   # required for bin, tar, zip, deb: the download's sha256
 BIN=thing                            # the command it installs (default: the recipe's name)
 MEMBER=bin/thing                     # tar/zip: the binary's path inside the archive (default: BIN)
 INSTALL_DIR=/opt/thing               # tar/zip: unpack the whole archive here, link MEMBER onto the PATH

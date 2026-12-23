@@ -10,7 +10,7 @@ SOURCE=https://github.com/aws/aws-cli
 CMD=aws
 EXPECT="aws-cli/$VERSION"
 install_tool() {
-  fetch "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-${VERSION}.zip" "$AWSCLI_SHA256" "$install_dir/awscli.zip"
+  fetch "https://awscli.amazonaws.com/awscli-exe-linux-$(by_arch x86_64 aarch64)-${VERSION}.zip" "$(by_arch "$AWSCLI_SHA256" "$AWSCLI_SHA256_ARM64")" "$install_dir/awscli.zip"
   unzip -q "$install_dir/awscli.zip" -d "$install_dir"
   "$install_dir/aws/install" --install-dir "$prefix/aws-cli" --bin-dir "$bin"
   # The licences of what the AWS CLI bundles.

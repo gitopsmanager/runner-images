@@ -8,7 +8,9 @@
 #
 # Two ways to build, by the repository variable BUILD_IMAGE:
 #   not set  ours: GitHub's runners, GHCR at ghcr.io/<repo owner>, pruned to
-#            the six newest versions.
+#            the six newest builds. Built for the architectures in the
+#            image's platforms file (images/<image>/platforms; linux/amd64
+#            when there is none), under one tag and one digest.
 #   local    a fork's own: the action at images/local/build, on the runner
 #            RUNNER_LABELS names, into the fork's registry. The fork copies
 #            examples/build to images/local/build and edits it there.
@@ -74,6 +76,38 @@ jobs:
           OWNER: ${{ github.repository_owner }}
         run: echo "ref=ghcr.io/${OWNER,,}/$IMAGE" >> "$GITHUB_OUTPUT"
 
+      # The architectures to build: the image's platforms file, one per line
+      # (# comments), or linux/amd64. An image for more than one is pushed as
+      # an index over one manifest per architecture, so one build is that
+      # many package versions plus one; the pruning below counts them.
+      - name: Platforms
+        if: vars.BUILD_IMAGE != 'local'
+        id: platforms
+        run: |
+          set -euo pipefail
+          file="images/$IMAGE/platforms"
+          list=""
+          if [ -f "$file" ]; then list=$(sed -e 's/#.*//' "$file" | tr -s '[:space:]' '\n' | sed '/^$/d' | paste -sd, -); fi
+          list=${list:-linux/amd64}
+          for p in ${list//,/ }; do
+            case "$p" in
+              linux/amd64|linux/arm64) ;;
+              *) echo "::error file=$file::$p is not a platform the recipes have pins for (linux/amd64, linux/arm64)"; exit 1 ;;
+            esac
+          done
+          count=$(tr ',' '\n' <<<"$list" | wc -l)
+          if [ "$count" -gt 1 ]; then per_build=$((count + 1)); else per_build=1; fi
+          {
+            echo "list=$list"
+            echo "emulate=$([ "$list" = linux/amd64 ] && echo false || echo true)"
+            echo "keep=$((6 * per_build))"
+          } >> "$GITHUB_OUTPUT"
+          echo "Platforms: $list"
+
+      # The other architecture is built, and smoke-tested, under emulation.
+      - if: vars.BUILD_IMAGE != 'local' && steps.platforms.outputs.emulate == 'true'
+        uses: docker/setup-qemu-action@v4
+
       - if: vars.BUILD_IMAGE != 'local'
         uses: docker/setup-buildx-action@v4
 
@@ -86,9 +120,9 @@ jobs:
 
       # One step: the build runs each Dockerfile's test stage (the smoke
       # test) before the image stage, so a failing test pushes nothing.
-      # provenance and sbom off: they turn each push into an index with
-      # untagged child manifests, which the pruning below would count and
-      # could delete out from under a kept image.
+      # provenance and sbom off: they add untagged child manifests to each
+      # push, in numbers the pruning below does not count, so it could delete
+      # one out from under a kept image.
       - name: Build, test and push
         if: vars.BUILD_IMAGE != 'local'
         id: push
@@ -96,7 +130,7 @@ jobs:
         with:
           context: images
           file: images/${{ inputs.image }}/Dockerfile
-          platforms: linux/amd64
+          platforms: ${{ steps.platforms.outputs.list }}
           provenance: false
           sbom: false
           build-args: |
@@ -147,14 +181,16 @@ jobs:
           path: ${{ runner.temp }}/digest/${{ inputs.image }}.json
           retention-days: 7
 
-      # Ours only: keep the six newest versions of this package (three months
+      # Ours only: keep the six newest builds of this package (three months
       # at two builds a month), delete the rest. A version is one pushed
-      # digest, so both tags of a build count once. A fork's registry keeps
-      # its own (an ECR lifecycle policy, ACR retention).
+      # digest, so both tags of a build count once; a build for two
+      # architectures is three (the index and one manifest each), pushed
+      # together, so the count is six times that (the Platforms step). A
+      # fork's registry keeps its own (an ECR lifecycle policy, ACR retention).
       - name: Prune old versions
         if: vars.BUILD_IMAGE != 'local'
         uses: actions/delete-package-versions@v5
         with:
           package-name: ${{ inputs.image }}
           package-type: container
-          min-versions-to-keep: 6
+          min-versions-to-keep: ${{ steps.platforms.outputs.keep }}

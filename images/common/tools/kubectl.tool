@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 VERSION=$KUBECTL_VERSION
 TYPE=bin
-URL="https://dl.k8s.io/release/v${VERSION}/bin/linux/amd64/kubectl"
-SHA256=$KUBECTL_SHA256
+URL="https://dl.k8s.io/release/v${VERSION}/bin/linux/${ARCH}/kubectl"
+SHA256=$(by_arch "$KUBECTL_SHA256" "$KUBECTL_SHA256_ARM64")
 CHECK="kubectl version --client"
 EXPECT="v$VERSION"
 LICENSE_ID=Apache-2.0
